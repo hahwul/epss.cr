@@ -4,7 +4,6 @@
 #     crystal run examples/json_io.cr
 require "../src/epss"
 
-# 1) Score -> JSON -> Score
 original = EPSS::Score.new("CVE-2022-27225", 0.001870, 0.401290, Time.utc(2026, 5, 18))
 serialized = original.to_json
 puts "serialized: #{serialized}"
@@ -12,7 +11,6 @@ puts "serialized: #{serialized}"
 restored = EPSS.from_json(serialized).first
 puts "restored == original? #{restored == original}"
 
-# 2) FIRST envelope -> Array(Score)
 envelope = <<-JSON
   {
     "status": "OK",
