@@ -1,12 +1,6 @@
 module EPSS
-  # Qualitative band for an EPSS score / percentile.
-  #
-  # EPSS itself does not standardize severity labels — FIRST publishes only
-  # the numeric probability (0.0–1.0) and percentile. The bands below are a
-  # conventional five-bucket split used widely in tooling (e.g. CISA-style
-  # "high probability" callouts at the 90th+ percentile, low-noise floors
-  # below the 50th). They are stable and ordered so consumers can sort or
-  # threshold against them without committing to a hard cutoff in code.
+  # Ordered labels for EPSS probabilities and percentiles. FIRST publishes the
+  # numeric values. This library defines the band thresholds.
   #
   # ```
   # EPSS::Band.from_percentile(0.97) # => EPSS::Band::Critical
