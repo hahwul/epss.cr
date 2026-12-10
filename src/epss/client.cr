@@ -393,11 +393,10 @@ module EPSS
       raw = headers["Retry-After"]?
       return unless raw
       raw = raw.strip
-      if seconds = raw.to_i?
-        return if seconds < 0
-        # Cap at one minute so a misbehaving server can't strand a fiber.
-        capped = seconds.clamp(0, 60)
-        return capped.seconds
+      if !raw.empty? && raw.each_byte.all? { |byte| 48 <= byte <= 57 }
+        # Retry-After delay-seconds is a sequence of digits. An integer
+        # too large to parse is also above the one-minute cap.
+        return (raw.to_i64? || 60_i64).clamp(0_i64, 60_i64).seconds
       end
       begin
         target = HTTP.parse_time(raw)
