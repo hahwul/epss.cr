@@ -243,3 +243,13 @@ describe EPSS::Query do
     end
   end
 end
+
+describe "EPSS CVE list serialization" do
+  it "rejects a comma in an individual ID" do
+    expect_raises(EPSS::ParseError, /separate list element/) do
+      EPSS::Query.for_cve("CVE-2024-1234,CVE-2024-2345")
+    end
+    EPSS::Query.for_cves(["CVE-2024-1234", "CVE-2024-2345"]).to_params
+      .should eq([{"cve", "CVE-2024-1234,CVE-2024-2345"}])
+  end
+end
