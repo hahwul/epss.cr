@@ -382,8 +382,8 @@ module EPSS
         )
       end
       target
-    rescue ex : URI::Error
-      raise APIError.new("EPSS API returned an invalid redirect target", cause: ex)
+    rescue ex : URI::Error | OverflowError
+      raise APIError.new("EPSS API returned an invalid redirect target", status: response.status_code, cause: ex)
     end
 
     # Parse a Retry-After response header. Supports both the seconds form
