@@ -285,6 +285,16 @@ describe EPSS::Client do
       expect_raises(EPSS::APIError, /Location/) { client.fetch }
     end
 
+    it "reports a redirect with an oversized port as an API error" do
+      stub = StubTransport.new ->(_uri : URI, _headers : HTTP::Headers) {
+        HTTP::Client::Response.new(302, body: "", headers: HTTP::Headers{"Location" => "https://example.invalid:9999999999/epss"})
+      }
+      client = EPSS::Client.new(transport: stub, max_retries: 0)
+      error = expect_raises(EPSS::APIError, /invalid redirect target/) { client.fetch }
+      error.status.should eq(302)
+      stub.requests.size.should eq(1)
+    end
+
     it "refuses to follow a redirect to a non-HTTP scheme" do
       stub = StubTransport.new ->(_uri : URI, _headers : HTTP::Headers) {
         HTTP::Client::Response.new(302, body: "", headers: HTTP::Headers{"Location" => "file:///etc/passwd"})
