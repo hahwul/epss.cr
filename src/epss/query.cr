@@ -297,6 +297,9 @@ module EPSS
       # FIRST treats an empty `cve=` as "no filter" and returns the whole
       # population, so a blank id must never reach the wire.
       raise ParseError.new("blank CVE id") if @cves.any?(&.empty?)
+      if @cves.any?(&.includes?(','))
+        raise ParseError.new("each CVE id must be a separate list element")
+      end
       cve_param = @cves.sum(&.size) + Math.max(@cves.size - 1, 0)
       if cve_param > MAX_CVE_PARAM
         raise ParseError.new("cve parameter is #{cve_param} characters; FIRST accepts at most #{MAX_CVE_PARAM}")
