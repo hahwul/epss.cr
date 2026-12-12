@@ -215,8 +215,8 @@ module EPSS
 
     # The published feed separates key and value with `:`, but mirrors and
     # older archives of the same file use `=`. Accept either.
-    private METADATA_RE = /score_date[:=]([^,\s]+)/
-    private MODEL_RE    = /model_version[:=]([^,\s]+)/
+    private METADATA_RE = /(?:\A|[,\s])score_date[:=]([^,\s]+)/
+    private MODEL_RE    = /(?:\A|[,\s])model_version[:=]([^,\s]+)/
 
     private BOM = "\xEF\xBB\xBF"
 
@@ -322,6 +322,9 @@ module EPSS
     end
 
     private def validate_headers(headers : Array(String)) : Nil
+      %w[cve epss percentile date].each do |name|
+        raise ParseError.new("CSV duplicate column: #{name}") if headers.count(name) > 1
+      end
       required = headers.size == 2 ? {"cve", "epss"} : {"cve", "epss", "percentile"}
       missing = required.reject { |h| headers.includes?(h) }
       raise ParseError.new("CSV missing required columns: #{missing.join(", ")}") unless missing.empty?
@@ -336,20 +339,14 @@ module EPSS
       Metadata.new(model_version: model, score_date: score_date)
     end
 
+    # FIRST publishes both Z and compact offsets (+0000). Check the whole
+    # field first because Time.parse_iso8601 also accepts a valid prefix.
+    private SCORE_DATE = /\A[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt](?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\.[0-9]+)?(?:[Zz]|[+-](?:[01][0-9]|2[0-3]):?[0-5][0-9])\z/
+
     private def parse_metadata_date(value : String?) : Time?
-      return if value.nil? || value.empty?
-      str = value
-      # The feed emits an ISO-8601 timestamp like "2026-05-18T00:00:00+0000".
-      # A well-formed but impossible value (`2026-02-30`, hour 25) raises
-      # `ArgumentError` rather than `Time::Format::Error`.
-      begin
-        return Time.parse_rfc3339(str)
-      rescue Time::Format::Error | ArgumentError
-      end
-      begin
-        return Time.parse(str, "%Y-%m-%dT%H:%M:%S%z", Time::Location::UTC)
-      rescue Time::Format::Error | ArgumentError
-      end
+      return unless value && SCORE_DATE.matches?(value)
+      Time.parse_iso8601(value.upcase)
+    rescue Time::Format::Error | Time::Error | ArgumentError
       nil
     end
   end
