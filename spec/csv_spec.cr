@@ -17,6 +17,33 @@ end
 
 describe EPSS::CSV do
   describe ".parse" do
+    it "ignores malformed score dates and uses the fallback for rows" do
+      {"Zjunk", "+0000suffix", "+99:99", "+01:60", "-2400"}.each do |zone|
+        body = "#score_date:2025-01-01T00:00:00#{zone}\ncve,epss,percentile\nCVE-1,0.1,0.5\n"
+        feed = EPSS::CSV.parse(body, date: Time.utc(2024, 1, 2))
+        feed.metadata.score_date.should be_nil
+        feed.scores.first.date.should eq(Time.utc(2024, 1, 2))
+      end
+    end
+
+    it "preserves fractions and applies compact offsets before selecting the UTC day" do
+      body = "#score_date:2025-01-01T00:15:00.123+0130\ncve,epss,percentile\nCVE-1,0.1,0.5\n"
+      feed = EPSS::CSV.parse(body)
+      feed.metadata.score_date.should eq(Time.utc(2024, 12, 31, 22, 45, nanosecond: 123_000_000))
+      feed.scores.first.date.should eq(Time.utc(2024, 12, 31))
+    end
+
+    it "matches whole metadata keys and recognizes lower-case UTC markers" do
+      body = "#old_score_date:2020-01-01T00:00:00Z,score_date:2025-01-01t12:00:00z\ncve,epss,percentile\n"
+      EPSS::CSV.parse(body).metadata.score_date.should eq(Time.utc(2025, 1, 1, 12))
+    end
+
+    it "rejects repeated score columns after header normalization" do
+      expect_raises(EPSS::ParseError, /duplicate.*epss/) do
+        EPSS::CSV.parse("cve,epss,percentile, EPSS \nCVE-1,0.1,0.5,0.9\n")
+      end
+    end
+
     it "extracts metadata, header, and rows" do
       csv = <<-CSV
         #model_version:v2025.03.14,score_date:2026-05-18T00:00:00+0000
