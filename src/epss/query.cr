@@ -304,18 +304,10 @@ module EPSS
       if cve_param > MAX_CVE_PARAM
         raise ParseError.new("cve parameter is #{cve_param} characters; FIRST accepts at most #{MAX_CVE_PARAM}")
       end
-      if (v = @epss_gt) && !v.in?(0.0..1.0)
-        raise ParseError.new("epss_gt out of range: #{v}")
-      end
-      if (v = @epss_lt) && !v.in?(0.0..1.0)
-        raise ParseError.new("epss_lt out of range: #{v}")
-      end
-      if (v = @percentile_gt) && !v.in?(0.0..1.0)
-        raise ParseError.new("percentile_gt out of range: #{v}")
-      end
-      if (v = @percentile_lt) && !v.in?(0.0..1.0)
-        raise ParseError.new("percentile_lt out of range: #{v}")
-      end
+      validate_probability("epss_gt", @epss_gt)
+      validate_probability("epss_lt", @epss_lt)
+      validate_probability("percentile_gt", @percentile_gt)
+      validate_probability("percentile_lt", @percentile_lt)
       if (v = @offset) && v < 0
         raise ParseError.new("offset must be non-negative")
       end
@@ -327,6 +319,12 @@ module EPSS
       end
       if (v = @callback) && (v.empty? || !v.each_byte.all?(&.chr.ascii_alphanumeric?))
         raise ParseError.new("callback must contain only ASCII letters and digits")
+      end
+    end
+
+    private def validate_probability(name : String, value : Float64?) : Nil
+      if value && !value.in?(0.0..1.0)
+        raise ParseError.new("#{name} out of range: #{value}")
       end
     end
 

@@ -83,9 +83,12 @@ client.each_score(EPSS::Query.new(epss_gt: 0.95, order: "!epss")) do |score|
 end
 ```
 
-`page_size:` controls the per-request page size; a `limit` on the query is
+`page_size:` controls the per-request page size. A `limit` on the query is
 the total row budget for the whole iteration, so
 `client.all_scores(EPSS::Query.top(10))` stops after ten rows.
+If a nonempty page contains more rows than requested or starts at an unexpected
+offset, iteration raises `EPSS::ParseError` before yielding that page.
+Each time-series row counts once even when it contains many daily scores.
 FIRST caps each request at 10,000 rows. To get only the match count, use
 `client.fetch(EPSS::Query.above(0.95).with_limit(0)).total`.
 

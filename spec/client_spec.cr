@@ -470,6 +470,40 @@ describe EPSS::Client do
       stub.requests.size.should eq(1)
     end
 
+    it "rejects a page exceeding the remaining budget before yielding any of its rows" do
+      rows = (1..4).map { |i| {cve: "CVE-#{i}", epss: "0.1", percentile: "0.5", date: "2026-05-18"} }
+      first = fixture_envelope(rows.first(2), total: 4, limit: 2)
+      second = fixture_envelope(rows.last(2), total: 4, offset: 2, limit: 1)
+      stub = StubTransport.from_queue([
+        HTTP::Client::Response.new(200, body: first),
+        HTTP::Client::Response.new(200, body: second),
+      ])
+      client = EPSS::Client.new(transport: stub)
+      seen = [] of String
+      expect_raises(EPSS::ParseError, /2 rows for requested limit 1/) do
+        client.each_score(EPSS::Query.top(3), page_size: 2) { |score| seen << score.cve }
+      end
+      seen.should eq(["CVE-1", "CVE-2"])
+      stub.requests.map { |(uri, _)| uri.query_params["limit"] }.should eq(["2", "1"])
+    end
+
+    it "rejects oversized pages even without a total query limit" do
+      rows = (1..2).map { |i| {cve: "CVE-#{i}", epss: "0.1", percentile: "0.5", date: "2026-05-18"} }
+      client = EPSS::Client.new(transport: StubTransport.from_body(fixture_envelope(rows)))
+      expect_raises(EPSS::ParseError, /2 rows for requested limit 1/) do
+        client.each_score(page_size: 1) { |_| fail "unexpected row from oversized page" }
+      end
+    end
+
+    it "counts time-series rows before expanding their daily scores" do
+      payload = %({"status":"OK","status-code":200,"total":2,"limit":1,"data":[{"cve":"CVE-1","epss":"0.2","percentile":"0.5","time-series":[{"epss":"0.1","percentile":"0.4"}]}]})
+      stub = StubTransport.from_body(payload)
+      client = EPSS::Client.new(transport: stub)
+      scores = client.all_scores(EPSS::Query.new(scope: "time-series", limit: 1))
+      scores.map(&.epss).should eq([0.2, 0.1])
+      stub.requests.size.should eq(1)
+    end
+
     it "follows the offset/total cursor until exhaustion" do
       page1 = fixture_envelope(
         (1..3).map { |i| {cve: "CVE-#{i}", epss: "0.1", percentile: "0.5", date: "2026-05-18"} }.to_a,

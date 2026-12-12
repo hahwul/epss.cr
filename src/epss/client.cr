@@ -196,6 +196,8 @@ module EPSS
     # stops once it is exhausted, so `all_scores(Query.top(10))` yields ten
     # rows rather than the entire population. With `limit: 0`, no rows
     # are requested. Use `fetch` to get the count of matching CVEs.
+    # Raises ParseError before yielding a nonempty page with an unexpected offset or
+    # more rows than requested. A time-series row may yield multiple scores.
     def each_score(query : Query = Query.new, *, page_size : Int32 = 1000, & : Score ->) : Nil
       raise ArgumentError.new("page_size must be positive") if page_size <= 0
       defaults = @base_uri.query_params
@@ -213,6 +215,9 @@ module EPSS
         break if resp.row_count == 0
         if resp.offset != offset
           raise ParseError.new("EPSS API returned offset #{resp.offset} for requested offset #{offset}")
+        end
+        if resp.row_count > size
+          raise ParseError.new("EPSS API returned #{resp.row_count} rows for requested limit #{size}")
         end
         resp.scores.each { |score| yield score }
         # Advance by the *server-reported* row count, not the flattened
