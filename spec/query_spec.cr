@@ -110,6 +110,21 @@ describe EPSS::Query do
       expect_raises(EPSS::ParseError) { EPSS::Query.new(percentile_lt: -0.1) }
     end
 
+    it "checks inclusive endpoints and non-finite values for every probability filter" do
+      query = EPSS::Query.new(epss_gt: -0.0, epss_lt: 1.0, percentile_gt: 0.0, percentile_lt: 1.0)
+      params = query.to_params.to_h
+      %w[epss percentile].each do |name|
+        params["#{name}-gt"].should eq("0")
+        params["#{name}-lt"].should eq("1")
+      end
+      {Float64::NAN, Float64::INFINITY, -Float64::INFINITY, -Float64::MIN_POSITIVE, 1.0.next_float}.each do |value|
+        expect_raises(EPSS::ParseError, /epss_gt/) { query.with_epss_gt(value) }
+        expect_raises(EPSS::ParseError, /epss_lt/) { query.with_epss_lt(value) }
+        expect_raises(EPSS::ParseError, /percentile_gt/) { query.with_percentile_gt(value) }
+        expect_raises(EPSS::ParseError, /percentile_lt/) { query.with_percentile_lt(value) }
+      end
+    end
+
     it "accepts a zero limit for count-only queries" do
       EPSS::Query.new.with_limit(0).to_params.should eq([{"limit", "0"}])
     end
