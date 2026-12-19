@@ -1,5 +1,6 @@
 require "json"
 require "./score"
+require "./query"
 
 module EPSS
   # Decoded envelope from a single FIRST EPSS API call.
@@ -133,8 +134,8 @@ module EPSS
       ).with_row_layout(layout)
     end
 
-    protected def with_row_layout(layout : Array(RowLayout)) : self
-      @row_layout = layout if layout.any?(&.[:time_series])
+    protected def with_row_layout(layout : Array(RowLayout)?) : self
+      @row_layout = layout
       self
     end
 
@@ -164,26 +165,37 @@ module EPSS
       end
     end
 
-    private def self.decode_rows(rows : Array(::JSON::Any)) : {Array(Score), Array(RowLayout)}
-      scores = Array(Score).new(rows.size)
-      layout = Array(RowLayout).new(rows.size)
+    private def self.decode_rows(rows : Array(::JSON::Any)) : {Array(Score), Array(RowLayout)?}
+      # An input array can exceed one API page, even if its first row is
+      # invalid. Reserve at most one page after validating the first score.
+      capacity = Math.min(rows.size, Query::MAX_PAGE_LIMIT)
+      scores = nil
+      layout = nil
       rows.each do |node|
         row = node.as_h? || raise ParseError.new("expected object in data array, got #{node}")
         cve = row["cve"]?.try(&.as_s?) || raise ParseError.new("missing cve in data row")
+        score = build_score(cve, row)
+        scores ||= Array(Score).new(capacity)
         start = scores.size
-        scores << build_score(cve, row)
+        scores << score
 
         time_series = row["time-series"]?
         if time_series
           entries = time_series.as_a? || raise ParseError.new("time-series field is not an array")
+          # Flat responses need no layout. Until the first series each
+          # earlier row contributed exactly one score.
+          unless layout
+            layout = Array(RowLayout).new(capacity)
+            start.times { layout << {size: 1, time_series: false} }
+          end
           entries.each do |entry|
             day = entry.as_h? || raise ParseError.new("expected object in time-series array")
             scores << build_score(cve, day)
           end
         end
-        layout << {size: scores.size - start, time_series: !time_series.nil?}
+        layout << {size: scores.size - start, time_series: !time_series.nil?} if layout
       end
-      {scores, layout}
+      {scores || [] of Score, layout}
     end
 
     private def self.build_score(cve : String, h : Hash(String, ::JSON::Any)) : Score

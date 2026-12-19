@@ -153,6 +153,23 @@ describe EPSS do
       {reparsed.row_count, reparsed.scores}.should eq({2, resp.scores})
     end
 
+    it "keeps flat rows before and after the first empty history, even for the same CVE" do
+      flat = {"cve" => "CVE-1", "epss" => "0.2", "percentile" => "0.5"}
+      rows = [flat, flat, flat.merge({"time-series" => [] of String}), flat]
+      resp = EPSS::Response.from_json(rows.to_json)
+      data = JSON.parse(resp.to_json)["data"].as_a
+      data.map(&.as_h.has_key?("time-series")).should eq([false, false, true, false])
+      data[2]["time-series"].as_a.should be_empty
+    end
+
+    it "accepts bare arrays larger than one API page" do
+      row = JSON.parse(%({"cve":"CVE-1","epss":"0.2","percentile":"0.5"}))
+      size = EPSS::Query::MAX_PAGE_LIMIT + 1
+      resp = EPSS::Response.from_json(JSON::Any.new(Array.new(size, row)))
+      resp.scores.size.should eq(size)
+      resp.row_count.should eq(size)
+    end
+
     it "regroups edited scores before writing any time-series rows" do
       resp = EPSS::Response.from_json(payload)
       resp.scores[2] = resp.scores.last
