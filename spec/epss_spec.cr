@@ -153,6 +153,21 @@ describe EPSS do
       {reparsed.row_count, reparsed.scores}.should eq({2, resp.scores})
     end
 
+    it "regroups edited scores before writing any time-series rows" do
+      resp = EPSS::Response.from_json(payload)
+      resp.scores[2] = resp.scores.last
+      rows = JSON.parse(resp.to_json)["data"].as_a
+      rows.map(&.["time-series"].as_a.size).should eq([1, 1])
+      EPSS::Response.from_json(resp.to_json).scores.should eq(resp.scores)
+
+      resp.scores.pop(3)
+      rows = JSON.parse(resp.to_json)["data"].as_a
+      rows.size.should eq(1)
+      rows.first.as_h.has_key?("time-series").should be_false
+      resp.scores.clear
+      JSON.parse(resp.to_json)["data"].as_a.should be_empty
+    end
+
     it "writes each score as its own row when CVE runs do not match row_count" do
       score = EPSS::Score.new(cve: "CVE-1", epss: 0.1, percentile: 0.5)
       resp = EPSS::Response.new(status: "OK", status_code: 200, version: "1.0", access: "public",

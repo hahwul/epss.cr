@@ -165,8 +165,8 @@ module EPSS
     end
 
     private def self.decode_rows(rows : Array(::JSON::Any)) : {Array(Score), Array(RowLayout)}
-      scores = [] of Score
-      layout = [] of RowLayout
+      scores = Array(Score).new(rows.size)
+      layout = Array(RowLayout).new(rows.size)
       rows.each do |node|
         row = node.as_h? || raise ParseError.new("expected object in data array, got #{node}")
         cve = row["cve"]?.try(&.as_s?) || raise ParseError.new("missing cve in data row")

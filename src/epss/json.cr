@@ -83,13 +83,16 @@ module EPSS
         json.field "limit", @limit
         json.field "data" do
           json.array do
-            data_rows.each do |(row, time_series)|
+            each_data_row do |start, stop, time_series|
+              row = @scores[start]
               json.object do
-                json.field "cve", row[0].cve
-                row[0].json_fields(json)
+                json.field "cve", row.cve
+                row.json_fields(json)
                 if time_series
                   json.field "time-series" do
-                    json.array { row[1..].each { |s| json.object { s.json_fields(json) } } }
+                    json.array do
+                      (start + 1...stop).each { |i| json.object { @scores[i].json_fields(json) } }
+                    end
                   end
                 end
               end
@@ -99,23 +102,46 @@ module EPSS
       end
     end
 
-    private def data_rows : Array({Array(Score), Bool})
-      if (layout = @row_layout) && layout.sum(&.[:size]) == @scores.size
-        offset = 0
-        rows = layout.map do |entry|
-          row = @scores[offset, entry[:size]]
-          offset += row.size
-          {row, entry[:time_series]}
+    # Yield half-open ranges into the flat score array. Validate the complete
+    # layout before emitting any rows because callers can edit the scores.
+    private def each_data_row(&) : Nil
+      if (layout = @row_layout) && valid_layout?(layout)
+        start = 0
+        layout.each do |entry|
+          stop = start + entry[:size]
+          yield start, stop, entry[:time_series]
+          start = stop
         end
-        # Callers can edit the flattened scores. Avoid applying a layout
-        # that would group scores from different CVEs in one row.
-        return rows if rows.all? { |(row, _)| row.all? { |score| score.cve == row[0].cve } }
+      elsif @row_count < @scores.size && cve_run_count == @row_count
+        # Hand-built responses may only have the count of adjacent CVE runs.
+        start = 0
+        while start < @scores.size
+          stop = start + 1
+          while stop < @scores.size && @scores[stop].cve == @scores[start].cve
+            stop += 1
+          end
+          yield start, stop, stop - start > 1
+          start = stop
+        end
+      else
+        @scores.each_index { |i| yield i, i + 1, false }
       end
+    end
 
-      # A hand-built response has no layout, so keep the CVE-run fallback.
-      rows = @scores.chunk_while { |a, b| a.cve == b.cve }.to_a
-      return rows.map { |row| {row, row.size > 1} } if rows.size == @row_count
-      @scores.map { |score| {[score], false} }
+    private def valid_layout?(layout : Array(RowLayout)) : Bool
+      start = 0
+      layout.each do |entry|
+        stop = start + entry[:size]
+        return false if stop > @scores.size
+        (start + 1...stop).each { |i| return false if @scores[i].cve != @scores[start].cve }
+        start = stop
+      end
+      start == @scores.size
+    end
+
+    private def cve_run_count : Int32
+      return 0 if @scores.empty?
+      1 + (1...@scores.size).count { |i| @scores[i].cve != @scores[i - 1].cve }
     end
   end
 
