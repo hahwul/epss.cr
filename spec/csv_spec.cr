@@ -143,6 +143,13 @@ describe EPSS::CSV do
       EPSS::CSV.parse("cve,epss,percentile\n").scores.should be_empty
     end
 
+    it "ranks legacy endpoint ties without changing the row order" do
+      csv = "cve,epss\nCVE-1,1\nCVE-2,0\nCVE-3,0.5\nCVE-4,0\nCVE-5,1\n"
+      ranks = [] of Float64
+      EPSS::CSV.each_score(csv) { |score| ranks << score.percentile }
+      ranks.should eq([1.0, 0.4, 0.6, 0.4, 1.0])
+    end
+
     it "derives percentiles for two-column feeds and preserves file order and ties" do
       csv = "cve,epss\nCVE-1,0.4\nCVE-2,2.5e-4\nCVE-3,0.9\nCVE-4,0.400\nCVE-5,0.00025\n"
       feed = EPSS::CSV.parse(csv, date: Time.utc(2021, 4, 14))

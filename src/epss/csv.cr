@@ -310,11 +310,13 @@ module EPSS
     end
 
     private def each_ranked_score(scores : Array(Score), & : Score ->) : Nil
-      counts = scores.tally_by(&.epss)
-      percentiles = {} of Float64 => Float64
-      count_at_or_below = 0
-      counts.keys.sort!.each do |epss|
-        count_at_or_below += counts[epss]
+      # Reuse each frequency slot for its percentile once its count has
+      # been consumed. Float64 represents every possible Array size exactly.
+      percentiles = Hash(Float64, Float64).new(0.0)
+      scores.each { |score| percentiles[score.epss] += 1.0 }
+      count_at_or_below = 0.0
+      percentiles.keys.sort!.each do |epss|
+        count_at_or_below += percentiles[epss]
         percentiles[epss] = count_at_or_below / scores.size
       end
       scores.each do |score|
