@@ -119,6 +119,14 @@ describe EPSS::CSV do
       feed.metadata.model_version.should eq("v2025.03.14")
     end
 
+    it "handles varying row widths without carrying an optional date forward" do
+      csv = "percentile,cve,epss,date,extra\n0.4,CVE-1,0.1,2024-03-01,a,b\n0.5,CVE-2,0.2\n"
+      rows = EPSS::CSV.parse(csv).scores
+      rows.map(&.cve).should eq(["CVE-1", "CVE-2"])
+      rows.first.date.should eq(Time.utc(2024, 3, 1))
+      rows.last.date.should be_nil
+    end
+
     it "rejects CSVs missing required columns" do
       expect_raises(EPSS::ParseError, /required columns/) do
         EPSS::CSV.parse("cve,score\nCVE-1,0.1\n")

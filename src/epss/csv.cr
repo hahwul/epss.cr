@@ -235,6 +235,8 @@ module EPSS
       percentile_idx : Int32? = nil
       legacy_scores : Array(Score)? = nil
       date_idx = -1
+      cells = [] of String
+      max_required = -1
       saw_header = false
       first = true
 
@@ -267,19 +269,18 @@ module EPSS
           percentile_idx = headers.index("percentile")
           legacy_scores = [] of Score unless percentile_idx
           date_idx = headers.index("date") || -1
+          max_required = {cve_idx, epss_idx, percentile_idx || -1}.max
           saw_header = true
           next
         end
 
-        # Feed rows are simple comma-separated triples with no quoting.
-        # `split(',')` is ~5x faster than ::CSV.parse for the 240k-row
-        # daily feed and produces identical output for the published
-        # format. If FIRST ever starts quoting values, switch back to
-        # ::CSV.parse_row here.
-        cells = line.split(',')
-        next if cells.empty?
-
-        max_required = {cve_idx, epss_idx, percentile_idx || -1}.max
+        # FIRST feed rows are unquoted. Reuse the column buffer and stop
+        # after the last relevant field, even if a mirror appends columns.
+        cells.clear
+        line.split(',') do |cell|
+          cells << cell
+          break if cells.size > max_required && cells.size > date_idx
+        end
         if cells.size <= max_required
           raise ParseError.new("CSV row has #{cells.size} columns, expected at least #{max_required + 1}: '#{line}'")
         end
