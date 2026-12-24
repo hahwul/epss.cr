@@ -268,3 +268,9 @@ describe "EPSS CVE list serialization" do
       .should eq([{"cve", "CVE-2024-1234,CVE-2024-2345"}])
   end
 end
+
+describe "Query field projection" do
+  it "skips blank fields while retaining order and duplicates" do
+    EPSS::Query.new.with_fields(" epss, ,cve,, epss,").fields.should eq(%w[epss cve epss])
+  end
+end
