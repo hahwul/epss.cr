@@ -599,6 +599,13 @@ describe EPSS::Client do
       sizes.should eq([133, 133, 34])
     end
 
+    it "counts commas and resets the length after an exact-fit batch" do
+      stub = StubTransport.from_body(fixture_envelope([] of NamedTuple(cve: String, epss: String, percentile: String, date: String)))
+      ids = ["A" * (EPSS::Query::MAX_CVE_PARAM - 2), "B", "C", "D"]
+      EPSS::Client.new(transport: stub).scores(ids)
+      stub.requests.map { |(uri, _)| uri.query_params["cve"] }.should eq([ids.first + ",B", "C,D"])
+    end
+
     it "still paginates to exhaustion when the query has no limit" do
       stub = paging_stub(total: 5)
       scores = EPSS::Client.new(transport: stub).all_scores(EPSS::Query.new(epss_gt: 0.5), page_size: 2)
