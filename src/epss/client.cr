@@ -384,7 +384,9 @@ module EPSS
     # Length applies only when the body was not transformed in transit.
     private def check_complete_body(response : HTTP::Client::Response) : Nil
       headers = response.headers
-      return if headers.has_key?("Transfer-Encoding") || headers.has_key?("Content-Encoding")
+      # HTTP::Client removes Content-Length on decompression. An identity
+      # encoding still carries the actual wire length.
+      return if headers.has_key?("Transfer-Encoding")
       expected = headers.get?("Content-Length").try(&.first.to_u64?) || return
       actual = response.body.bytesize
       if actual < expected

@@ -829,6 +829,12 @@ describe "EPSS transport recovery" do
     ex.cause.should be_a(IO::EOFError)
   end
 
+  it "checks the byte count for identity encoding" do
+    headers = HTTP::Headers{"Content-Encoding" => "identity", "Content-Length" => "20"}
+    stub = StubTransport.from_queue([HTTP::Client::Response.new(200, "[]", headers)])
+    expect_raises(EPSS::APIError, /truncated/) { EPSS::Client.new(transport: stub, max_retries: 0).fetch }
+  end
+
   it "does not apply a stale length to a chunked response" do
     headers = HTTP::Headers{"Content-Length" => "99", "Transfer-Encoding" => "chunked"}
     stub = StubTransport.from_queue([HTTP::Client::Response.new(200, "[]", headers)])
