@@ -464,3 +464,21 @@ describe "Feed row limits" do
     expect_raises(ArgumentError) { EPSS::CSV.parse("", max_rows: -1) }
   end
 end
+
+describe "Feed byte limits" do
+  it "counts bytes after decompression and rejects partial final rows" do
+    csv = "#score_date:2025-01-01\ncve,epss,percentile\nCVE-1,0.1,0.55"
+    compressed = IO::Memory.new
+    Compress::Gzip::Writer.open(compressed, &.print(csv))
+    compressed.rewind
+    {IO::Memory.new(csv), compressed}.each do |source|
+      EPSS::CSV.parse(source, max_bytes: csv.bytesize).scores.size.should eq(1)
+      source.rewind
+      expect_raises(EPSS::ParseError, "max_bytes") do
+        EPSS::CSV.each_score(source, max_bytes: csv.bytesize - 2) { |_| fail "yielded truncated row" }
+      end
+      source.closed?.should be_false
+    end
+    expect_raises(ArgumentError) { EPSS::CSV.parse(csv, max_bytes: -1) }
+  end
+end

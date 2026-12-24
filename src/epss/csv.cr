@@ -96,10 +96,11 @@ module EPSS
     # `score_date` (feeds before 2022-02-04 have no `#` metadata line).
     # A `score_date` in the file, or a `date` column, always wins.
     # `Feed#metadata` still reports only what the file says.
+    # *max_bytes* counts decompressed bytes and may read one extra to detect overflow.
     # Set *max_rows* to limit data rows, including buffered legacy scores.
-    def parse(input : String | IO | Path, *, date : Time? = nil, max_rows : Int32? = nil) : Feed
+    def parse(input : String | IO | Path, *, date : Time? = nil, max_rows : Int32? = nil, max_bytes : Int32? = nil) : Feed
       scores = [] of Score
-      metadata = read_feed(input, date, max_rows) { |score| scores << score }
+      metadata = read_feed(input, date, max_rows, max_bytes) { |score| scores << score }
       Feed.new(metadata || Metadata.new, scores)
     end
 
@@ -115,16 +116,20 @@ module EPSS
     # ```
     #
     # `date` is the fallback row date, as for `parse`.
+    # *max_bytes* counts decompressed bytes and may read one extra to detect overflow.
     # Set *max_rows* to limit data rows, including buffered legacy scores.
-    def each_score(input : String | IO | Path, *, date : Time? = nil, max_rows : Int32? = nil, & : Score ->) : Nil
-      read_feed(input, date, max_rows) { |score| yield score }
+    def each_score(input : String | IO | Path, *, date : Time? = nil, max_rows : Int32? = nil, max_bytes : Int32? = nil, & : Score ->) : Nil
+      read_feed(input, date, max_rows, max_bytes) { |score| yield score }
     end
 
-    private def read_feed(input : String | IO | Path, date : Time?, max_rows : Int32?, & : Score ->) : Metadata?
+    private def read_feed(input : String | IO | Path, date : Time?, max_rows : Int32?, max_bytes : Int32?, & : Score ->) : Metadata?
       raise ArgumentError.new("max_rows must be non-negative") if max_rows && max_rows < 0
+      raise ArgumentError.new("max_bytes must be non-negative") if max_bytes && max_bytes < 0
       source = open_io(input)
       io = feed_input(source)
-      each_score_from(io, date, max_rows) { |score| yield score }
+      # Keep one extra byte so a truncated final row is never yielded.
+      limited = IO::Sized.new(io, max_bytes.to_i64 + 1) if max_bytes
+      each_score_from(limited || io, date, max_rows, limited) { |score| yield score }
     ensure
       # An internally created gzip reader leaves its underlying IO open.
       io.close if io.is_a?(FeedGzipReader) && !io.same?(source)
@@ -225,7 +230,7 @@ module EPSS
 
     # Returns the metadata in force at the last row (a `#` line after the
     # rows is ignored), or the last `#` line when the feed has no rows.
-    private def each_score_from(io : IO, fallback : Time?, remaining : Int32?, & : Score ->) : Metadata?
+    private def each_score_from(io : IO, fallback : Time?, remaining : Int32?, limited : IO::Sized?, & : Score ->) : Metadata?
       metadata : Metadata? = nil
       row_metadata : Metadata? = nil
       any_row = false
@@ -244,6 +249,7 @@ module EPSS
       first = true
 
       io.each_line do |raw_line|
+        raise ParseError.new("CSV exceeds max_bytes") if limited && limited.read_remaining.zero?
         line = raw_line.chomp
         if first
           line = line.lchop(BOM)
