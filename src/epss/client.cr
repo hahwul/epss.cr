@@ -332,6 +332,7 @@ module EPSS
           response = @transport.get(target, headers)
           case response.status_code
           when 200
+            check_complete_body(response)
             return response
           when 301, 302, 303, 307, 308
             redirects += 1
@@ -376,6 +377,18 @@ module EPSS
           end
           sleep_backoff(attempt)
         end
+      end
+    end
+
+    # A disconnected peer can leave a syntactically valid, partial feed.
+    # Length applies only when the body was not transformed in transit.
+    private def check_complete_body(response : HTTP::Client::Response) : Nil
+      headers = response.headers
+      return if headers.has_key?("Transfer-Encoding") || headers.has_key?("Content-Encoding")
+      expected = headers.get?("Content-Length").try(&.first.to_u64?) || return
+      actual = response.body.bytesize
+      if actual < expected
+        raise IO::EOFError.new("response truncated: got #{actual} of #{expected} bytes")
       end
     end
 

@@ -815,3 +815,23 @@ describe "HTTP configuration" do
     expect_raises(ArgumentError, /read_timeout/) { EPSS::HTTPTransport.new(read_timeout: -1.second) }
   end
 end
+
+describe "EPSS transport recovery" do
+  it "retries a short success body even when the partial data is valid JSON" do
+    short = HTTP::Client::Response.new(200, "[]", HTTP::Headers{"Content-Length" => "20"})
+    full = HTTP::Client::Response.new(200, "[1]")
+    stub = StubTransport.from_queue([short, full])
+    EPSS::Client.new(transport: stub, retry_backoff: Time::Span.zero).fetch_raw.body.should eq("[1]")
+    stub.requests.size.should eq(2)
+    ex = expect_raises(EPSS::APIError, /truncated/) do
+      EPSS::Client.new(transport: StubTransport.from_queue([short]), max_retries: 0).fetch
+    end
+    ex.cause.should be_a(IO::EOFError)
+  end
+
+  it "does not apply a stale length to a chunked response" do
+    headers = HTTP::Headers{"Content-Length" => "99", "Transfer-Encoding" => "chunked"}
+    stub = StubTransport.from_queue([HTTP::Client::Response.new(200, "[]", headers)])
+    EPSS::Client.new(transport: stub).fetch.scores.should be_empty
+  end
+end
