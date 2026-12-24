@@ -781,3 +781,19 @@ describe EPSS::Response do
     end
   end
 end
+
+describe "Retry delay bounds" do
+  it "rejects negative delays and non-positive attempt numbers" do
+    expect_raises(ArgumentError, /retry_backoff/) { EPSS::Client.new(retry_backoff: -1.second) }
+    expect_raises(ArgumentError, /attempt/) { EPSS::Client.new.backoff_delay(Int32::MIN) }
+  end
+
+  it "saturates extreme delays and preserves zero backoff" do
+    {Time::Span::MAX, 1.nanosecond}.each do |base|
+      delay = EPSS::Client.new(retry_backoff: base).backoff_delay(Int32::MAX)
+      delay.should be >= EPSS::Client::MAX_BACKOFF
+      delay.should be <= EPSS::Client::MAX_BACKOFF * 1.1
+    end
+    EPSS::Client.new(retry_backoff: Time::Span.zero).backoff_delay(Int32::MAX).should eq(Time::Span.zero)
+  end
+end
