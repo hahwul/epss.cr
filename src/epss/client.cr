@@ -172,15 +172,18 @@ module EPSS
       raise ArgumentError.new("batch_size must be positive") if batch_size <= 0
       result = [] of Score
       batch = [] of String
+      id_chars = 0_i64
       cves.each do |cve|
         id = cve.strip
         # Joined length of `batch` plus `id`: the ids and one comma each.
-        joined = batch.sum(&.size) + batch.size + id.size
+        joined = id_chars + batch.size + id.size
         if !batch.empty? && (batch.size >= batch_size || joined > Query::MAX_CVE_PARAM)
           result.concat(fetch(Query.new(cves: batch, date: date, limit: batch.size)).scores)
-          batch = [] of String
+          batch.clear
+          id_chars = 0_i64
         end
         batch << id
+        id_chars += id.size
       end
       result.concat(fetch(Query.new(cves: batch, date: date, limit: batch.size)).scores) unless batch.empty?
       result

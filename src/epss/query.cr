@@ -215,7 +215,13 @@ module EPSS
     end
 
     def with_fields(value : Array(String) | String) : Query
-      list = value.is_a?(String) ? value.split(',').map(&.strip).reject(&.empty?) : value
+      return copy(fields: value) if value.is_a?(Array)
+
+      list = [] of String
+      value.split(',') do |field|
+        name = field.strip
+        list << name unless name.empty?
+      end
       copy(fields: list)
     end
 
@@ -300,7 +306,7 @@ module EPSS
       if @cves.any?(&.includes?(','))
         raise ParseError.new("each CVE id must be a separate list element")
       end
-      cve_param = @cves.sum(&.size) + Math.max(@cves.size - 1, 0)
+      cve_param = @cves.sum(0_i64, &.size) + Math.max(@cves.size - 1, 0)
       if cve_param > MAX_CVE_PARAM
         raise ParseError.new("cve parameter is #{cve_param} characters; FIRST accepts at most #{MAX_CVE_PARAM}")
       end
