@@ -332,6 +332,7 @@ module EPSS
           response = @transport.get(target, headers)
           case response.status_code
           when 200
+            check_complete_body(response)
             return response
           when 301, 302, 303, 307, 308
             redirects += 1
@@ -369,13 +370,27 @@ module EPSS
           end
         rescue ex : APIError
           raise ex
-        rescue ex : IO::Error | Socket::Error | OpenSSL::SSL::Error
+        rescue ex : IO::Error | Socket::Error | OpenSSL::SSL::Error | Compress::Gzip::Error | Compress::Deflate::Error
           # IO::TimeoutError descends from IO::Error, so it's covered here.
           if attempt > @max_retries
             raise APIError.new("EPSS API request failed: #{ex.message}", cause: ex)
           end
           sleep_backoff(attempt)
         end
+      end
+    end
+
+    # A disconnected peer can leave a syntactically valid, partial feed.
+    # Length applies only when the body was not transformed in transit.
+    private def check_complete_body(response : HTTP::Client::Response) : Nil
+      headers = response.headers
+      # HTTP::Client removes Content-Length on decompression. An identity
+      # encoding still carries the actual wire length.
+      return if headers.has_key?("Transfer-Encoding")
+      expected = headers.get?("Content-Length").try(&.first.to_u64?) || return
+      actual = response.body.bytesize
+      if actual < expected
+        raise IO::EOFError.new("response truncated: got #{actual} of #{expected} bytes")
       end
     end
 
