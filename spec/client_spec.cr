@@ -797,3 +797,13 @@ describe "Retry delay bounds" do
     EPSS::Client.new(retry_backoff: Time::Span.zero).backoff_delay(Int32::MAX).should eq(Time::Span.zero)
   end
 end
+
+describe "EPSS endpoint ownership" do
+  it "isolates the endpoint and query defaults from later URI changes" do
+    input = URI.parse("https://example.test/epss?offset=5")
+    client = EPSS::Client.new(base_uri: input)
+    input.host = "changed.test"
+    client.base_uri.query = "offset=7"
+    client.build_uri(EPSS::Query.new).to_s.should eq("https://example.test/epss?offset=5")
+  end
+end

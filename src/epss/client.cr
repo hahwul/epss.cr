@@ -72,7 +72,11 @@ module EPSS
     # future host move without allowing a redirect loop to spin forever.
     MAX_REDIRECTS = 5
 
-    getter base_uri : URI
+    # Returns a copy so the endpoint and paging defaults stay stable.
+    def base_uri : URI
+      @base_uri.dup
+    end
+
     getter user_agent : String
     getter max_retries : Int32
     getter retry_backoff : Time::Span
@@ -85,6 +89,7 @@ module EPSS
       @retry_backoff : Time::Span = 500.milliseconds,
       @transport : Transport = HTTPTransport.new,
     )
+      @base_uri = @base_uri.dup
       raise ArgumentError.new("max_retries must be non-negative") if @max_retries < 0
       raise ArgumentError.new("retry_backoff must be non-negative") if @retry_backoff.negative?
     end
