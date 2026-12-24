@@ -835,3 +835,19 @@ describe "EPSS transport recovery" do
     EPSS::Client.new(transport: stub).fetch.scores.should be_empty
   end
 end
+
+describe "Compressed HTTP responses" do
+  it "retries gzip read failures and retains the final cause" do
+    attempts = 0
+    stub = StubTransport.new ->(_uri : URI, _headers : HTTP::Headers) {
+      attempts += 1
+      raise Compress::Gzip::Error.new("incomplete stream") if attempts <= 2
+      HTTP::Client::Response.new(200, "[]")
+    }
+    ex = expect_raises(EPSS::APIError, /incomplete stream/) do
+      EPSS::Client.new(transport: stub, max_retries: 1, retry_backoff: Time::Span.zero).fetch
+    end
+    stub.requests.size.should eq(2)
+    ex.cause.should be_a(Compress::Gzip::Error)
+  end
+end

@@ -370,7 +370,7 @@ module EPSS
           end
         rescue ex : APIError
           raise ex
-        rescue ex : IO::Error | Socket::Error | OpenSSL::SSL::Error
+        rescue ex : IO::Error | Socket::Error | OpenSSL::SSL::Error | Compress::Gzip::Error | Compress::Deflate::Error
           # IO::TimeoutError descends from IO::Error, so it's covered here.
           if attempt > @max_retries
             raise APIError.new("EPSS API request failed: #{ex.message}", cause: ex)
