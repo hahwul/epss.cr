@@ -448,3 +448,19 @@ describe EPSS::CSV do
     end
   end
 end
+
+describe "Feed row limits" do
+  it "bounds legacy buffering and stops streaming before an excess score" do
+    date = Time.utc(2025, 1, 1)
+    legacy = "cve,epss\nCVE-1,0.1\nCVE-2,0.2\n"
+    EPSS::CSV.parse(legacy, date: date, max_rows: 2).scores.size.should eq(2)
+    expect_raises(EPSS::ParseError, "max_rows") { EPSS::CSV.parse(legacy, date: date, max_rows: 1) }
+    modern = "cve,epss,percentile\nCVE-1,0.1,0.2\nCVE-2,0.2,0.3\n"
+    seen = 0
+    expect_raises(EPSS::ParseError, "max_rows") do
+      EPSS::CSV.each_score(modern, date: date, max_rows: 1) { |_| seen += 1 }
+    end
+    seen.should eq(1)
+    expect_raises(ArgumentError) { EPSS::CSV.parse("", max_rows: -1) }
+  end
+end
