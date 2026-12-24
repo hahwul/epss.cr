@@ -448,3 +448,37 @@ describe EPSS::CSV do
     end
   end
 end
+
+describe "Feed row limits" do
+  it "bounds legacy buffering and stops streaming before an excess score" do
+    date = Time.utc(2025, 1, 1)
+    legacy = "cve,epss\nCVE-1,0.1\nCVE-2,0.2\n"
+    EPSS::CSV.parse(legacy, date: date, max_rows: 2).scores.size.should eq(2)
+    expect_raises(EPSS::ParseError, "max_rows") { EPSS::CSV.parse(legacy, date: date, max_rows: 1) }
+    modern = "cve,epss,percentile\nCVE-1,0.1,0.2\nCVE-2,0.2,0.3\n"
+    seen = 0
+    expect_raises(EPSS::ParseError, "max_rows") do
+      EPSS::CSV.each_score(modern, date: date, max_rows: 1) { |_| seen += 1 }
+    end
+    seen.should eq(1)
+    expect_raises(ArgumentError) { EPSS::CSV.parse("", max_rows: -1) }
+  end
+end
+
+describe "Feed byte limits" do
+  it "counts bytes after decompression and rejects partial final rows" do
+    csv = "#score_date:2025-01-01\ncve,epss,percentile\nCVE-1,0.1,0.55"
+    compressed = IO::Memory.new
+    Compress::Gzip::Writer.open(compressed, &.print(csv))
+    compressed.rewind
+    {IO::Memory.new(csv), compressed}.each do |source|
+      EPSS::CSV.parse(source, max_bytes: csv.bytesize).scores.size.should eq(1)
+      source.rewind
+      expect_raises(EPSS::ParseError, "max_bytes") do
+        EPSS::CSV.each_score(source, max_bytes: csv.bytesize - 2) { |_| fail "yielded truncated row" }
+      end
+      source.closed?.should be_false
+    end
+    expect_raises(ArgumentError) { EPSS::CSV.parse(csv, max_bytes: -1) }
+  end
+end
