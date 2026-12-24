@@ -26,6 +26,8 @@ module EPSS
       @connect_timeout : Time::Span = 10.seconds,
       @read_timeout : Time::Span = 30.seconds,
     )
+      raise ArgumentError.new("connect_timeout must be non-negative") if @connect_timeout.negative?
+      raise ArgumentError.new("read_timeout must be non-negative") if @read_timeout.negative?
     end
 
     def get(uri : URI, headers : HTTP::Headers) : HTTP::Client::Response
@@ -92,6 +94,9 @@ module EPSS
       @base_uri = @base_uri.dup
       raise ArgumentError.new("max_retries must be non-negative") if @max_retries < 0
       raise ArgumentError.new("retry_backoff must be non-negative") if @retry_backoff.negative?
+      unless HTTP::Headers.new.valid_value?(@user_agent)
+        raise ArgumentError.new("invalid User-Agent header value")
+      end
     end
 
     # Issue a single request and return the decoded `Response`. Does not

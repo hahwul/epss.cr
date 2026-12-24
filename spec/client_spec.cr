@@ -807,3 +807,11 @@ describe "EPSS endpoint ownership" do
     client.build_uri(EPSS::Query.new).to_s.should eq("https://example.test/epss?offset=5")
   end
 end
+
+describe "HTTP configuration" do
+  it "validates headers and timeouts before opening a connection" do
+    expect_raises(ArgumentError, /User-Agent/) { EPSS::Client.new(user_agent: "example\nagent") }
+    expect_raises(ArgumentError, /connect_timeout/) { EPSS::HTTPTransport.new(connect_timeout: -1.second) }
+    expect_raises(ArgumentError, /read_timeout/) { EPSS::HTTPTransport.new(read_timeout: -1.second) }
+  end
+end
