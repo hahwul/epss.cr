@@ -781,3 +781,37 @@ describe EPSS::Response do
     end
   end
 end
+
+describe "Retry delay bounds" do
+  it "rejects negative delays and non-positive attempt numbers" do
+    expect_raises(ArgumentError, /retry_backoff/) { EPSS::Client.new(retry_backoff: -1.second) }
+    expect_raises(ArgumentError, /attempt/) { EPSS::Client.new.backoff_delay(Int32::MIN) }
+  end
+
+  it "saturates extreme delays and preserves zero backoff" do
+    {Time::Span::MAX, 1.nanosecond}.each do |base|
+      delay = EPSS::Client.new(retry_backoff: base).backoff_delay(Int32::MAX)
+      delay.should be >= EPSS::Client::MAX_BACKOFF
+      delay.should be <= EPSS::Client::MAX_BACKOFF * 1.1
+    end
+    EPSS::Client.new(retry_backoff: Time::Span.zero).backoff_delay(Int32::MAX).should eq(Time::Span.zero)
+  end
+end
+
+describe "EPSS endpoint ownership" do
+  it "isolates the endpoint and query defaults from later URI changes" do
+    input = URI.parse("https://example.test/epss?offset=5")
+    client = EPSS::Client.new(base_uri: input)
+    input.host = "changed.test"
+    client.base_uri.query = "offset=7"
+    client.build_uri(EPSS::Query.new).to_s.should eq("https://example.test/epss?offset=5")
+  end
+end
+
+describe "HTTP configuration" do
+  it "validates headers and timeouts before opening a connection" do
+    expect_raises(ArgumentError, /User-Agent/) { EPSS::Client.new(user_agent: "example\nagent") }
+    expect_raises(ArgumentError, /connect_timeout/) { EPSS::HTTPTransport.new(connect_timeout: -1.second) }
+    expect_raises(ArgumentError, /read_timeout/) { EPSS::HTTPTransport.new(read_timeout: -1.second) }
+  end
+end

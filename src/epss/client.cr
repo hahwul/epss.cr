@@ -26,6 +26,8 @@ module EPSS
       @connect_timeout : Time::Span = 10.seconds,
       @read_timeout : Time::Span = 30.seconds,
     )
+      raise ArgumentError.new("connect_timeout must be non-negative") if @connect_timeout.negative?
+      raise ArgumentError.new("read_timeout must be non-negative") if @read_timeout.negative?
     end
 
     def get(uri : URI, headers : HTTP::Headers) : HTTP::Client::Response
@@ -72,7 +74,11 @@ module EPSS
     # future host move without allowing a redirect loop to spin forever.
     MAX_REDIRECTS = 5
 
-    getter base_uri : URI
+    # Returns a copy so the endpoint and paging defaults stay stable.
+    def base_uri : URI
+      @base_uri.dup
+    end
+
     getter user_agent : String
     getter max_retries : Int32
     getter retry_backoff : Time::Span
@@ -85,7 +91,12 @@ module EPSS
       @retry_backoff : Time::Span = 500.milliseconds,
       @transport : Transport = HTTPTransport.new,
     )
+      @base_uri = @base_uri.dup
       raise ArgumentError.new("max_retries must be non-negative") if @max_retries < 0
+      raise ArgumentError.new("retry_backoff must be non-negative") if @retry_backoff.negative?
+      unless HTTP::Headers.new.valid_value?(@user_agent)
+        raise ArgumentError.new("invalid User-Agent header value")
+      end
     end
 
     # Issue a single request and return the decoded `Response`. Does not
@@ -431,12 +442,16 @@ module EPSS
     #
     # Public so the cap/jitter bounds can be unit-tested without sleeping.
     def backoff_delay(attempt : Int32) : Time::Span
-      shift = attempt - 1
-      # Guard against `1 << n` overflow for large attempt counts before the
-      # cap is even applied.
-      factor = shift >= 30 ? (1_i64 << 30) : (1_i64 << shift)
-      base = @retry_backoff * factor
-      capped = base < MAX_BACKOFF ? base : MAX_BACKOFF
+      raise ArgumentError.new("attempt must be positive") unless attempt > 0
+      return Time::Span.zero if @retry_backoff.zero?
+
+      # Saturate before doubling. Even a one-nanosecond delay reaches
+      # the cap within 35 iterations, regardless of the attempt count.
+      capped = Math.min(@retry_backoff, MAX_BACKOFF)
+      (attempt - 1).times do
+        break if capped == MAX_BACKOFF
+        capped = Math.min(capped * 2, MAX_BACKOFF)
+      end
       jitter = capped * (rand * 0.1)
       capped + jitter
     end
