@@ -1,48 +1,11 @@
 # Changelog
 
-## Unreleased
+## v0.3.0
 
-### Added
-
-- Support FIRST's count-only `limit: 0` queries and enforce the 10,000-row
-  single-request cap. Paginated iteration supports larger total budgets.
-- Add `Client#fetch_raw` for partial field projections and alternate
-  response formats, and `Query#with_callback` for JSONP requests.
-- Read the full EPSS CSV archive from 2021-04-14 onward. For two-column
-  historical files, derive percentile ranks from the file's population.
-
-### Breaking
-
-- `Client#fetch` (and so `#score`, `#scores`, `#each_score`,
-  `#all_scores`) no longer raises `APIError` for FIRST's HTTP 422
-  `listNoResults`, the answer for a `date` with no published scores. It
-  returns an empty `Response` with `total == 0`, and `#score` returns
-  `nil` as documented. Other 422s still raise.
-
-### Changed
-
-- `CSV.parse` / `CSV.each_score` take an optional `date:` fallback that
-  is stamped onto rows when the feed has no `score_date` (feeds before
-  2022-02-04 have no `#` metadata line). `Client#fetch_feed(date)` passes
-  the requested day, so older feeds no longer yield `date = nil`.
-- `EPSS.today_feed` and the no-date forms of `CSV.fetch` and
-  `Client#fetch_feed` use FIRST's stable URL for the latest publication.
-- `Response#to_json` writes time-series pages nested the way the API
-  does, so `Response.from_json(resp.to_json)` keeps `row_count` and
-  `more?`, not just the scores.
-
-### Fixed
-
-- Preserve historical CSV percentile precision through JSON round trips.
-- Restore response version and access from headers with `envelope=false`.
-- `Response.new` without `row_count:` compiles again; it defaults to
-  `scores.size` as documented.
-- `Response#more?` no longer raises `OverflowError` when a payload's
-  `offset` is near `Int32::MAX`.
-- `CSV.parse` keeps the `#` metadata of a feed that has no rows.
-- The `fields` projection example asked for `cve,epss`, which always
-  raised `ParseError` (`percentile` is required). It now keeps
-  `percentile`, and the docs say which fields a projection must keep.
+- Added count-only queries, `Client#fetch_raw`, JSONP and historical CSV feeds with derived percentiles.
+- **Breaking** — FIRST’s `listNoResults` response now yields an empty result. Single requests are capped at 10,000 rows.
+- Preserved time-series pagination and feed dates, added optional feed limits and fixed retries for interrupted downloads.
+- Requires Crystal 1.21 or later.
 
 ## v0.2.0
 
