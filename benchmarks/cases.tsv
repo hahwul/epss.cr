@@ -263,3 +263,4 @@ read-array	constant-day	1	120808546
 read-array	constant-day	4	2051521972
 read-array	constant-day	16	2664600316
 read-array	constant-day	64	4285434850
+read-array	leap	1	2672589647
