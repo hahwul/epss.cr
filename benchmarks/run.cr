@@ -3,6 +3,17 @@ require "digest/crc32"
 
 # Measure the operation only. Keep the result live and verify it outside the loop.
 private def measure(&)
+  # A fixed amount of work lets external tools compare CPU time and peak RSS.
+  if ARGV.includes?("--fixed")
+    before = GC.stats.total_bytes
+    start = Time.instant
+    value = yield
+    99.times { value = yield }
+    elapsed = (Time.instant - start).total_nanoseconds
+    allocated = GC.stats.total_bytes - before
+    return {Digest::CRC32.checksum(value.to_s), elapsed / 100, allocated / 100}
+  end
+
   value = yield
   count = 1
   loop do
@@ -25,6 +36,10 @@ private def measure(&)
 end
 
 private def run_case(op, fixture, size)
+  if op.in?({"lines", "array", "undated", "envelope", "history"})
+    return run_extended_case(op, fixture, size)
+  end
+
   ids = Array.new(size) { |i| "CVE-2025-#{1000 + i}" }
   query = EPSS::Query.for_cves(ids)
   query = case fixture
@@ -42,6 +57,30 @@ private def run_case(op, fixture, size)
   when "encode"     then measure { query.to_query_string }
   when "paginate"   then measure { query.with_offset(100).with_limit(25).to_query_string }
   else                   raise "Unknown operation"
+  end
+end
+
+private def run_extended_case(op, fixture, size)
+  date = Time.utc(2025, 1, 1)
+  scores = Array.new(size) do |i|
+    value = case fixture
+            when "zero" then 0.0
+            when "one"  then 1.0
+            when "api"  then (i + 18995642) / 1_000_000_000.0
+            when "csv"  then (i + 654321) / 1234567.0
+            when "tiny" then (i + 1) / 1_000_000_000.0
+            else             raise "Unknown probability"
+            end
+    cve = op == "history" ? 1000 : 1000 + i
+    EPSS::Score.new("CVE-2025-#{cve}", value, 0.40129, op == "undated" ? nil : date + i.days)
+  end
+  count = op == "history" ? 1 : size
+  response = EPSS::Response.new("OK", 200, "1.0", "public", count, 0, count, scores, count)
+  case op
+  when "lines"               then measure { scores.join("\n", &.to_json) }
+  when "array", "undated"    then measure { scores.to_json }
+  when "envelope", "history" then measure { response.to_json }
+  else                            raise "Unknown output"
   end
 end
 
