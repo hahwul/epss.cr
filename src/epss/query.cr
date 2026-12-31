@@ -247,7 +247,9 @@ module EPSS
     end
 
     private def each_param(& : String, String ->) : Nil
-      yield "cve", @cves.join(',') unless @cves.empty?
+      unless @cves.empty?
+        yield "cve", @cves.size == 1 ? @cves.first : @cves.join(',')
+      end
       if d = @date
         yield "date", d.to_s("%Y-%m-%d")
       end
@@ -296,8 +298,13 @@ module EPSS
     # Compose this query into a URL path + query string suitable for the
     # FIRST API endpoint (relative form). The host is supplied by `Client`.
     def to_query_string : String
-      URI::Params.build do |form|
-        each_param { |key, value| form.add(key, value) }
+      # Each comma in the CVE list expands to %2C. Allow room for the
+      # other parameters without repeatedly growing a long request.
+      capacity = 64 + @cves.sum(&.bytesize) + 3 * @cves.size
+      String.build(capacity) do |io|
+        URI::Params.build(io) do |form|
+          each_param { |key, value| form.add(key, value) }
+        end
       end
     end
 
