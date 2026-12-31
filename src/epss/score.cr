@@ -158,6 +158,20 @@ module EPSS
       end
     end
 
+    # The FIRST API uses a fixed-width calendar date. Read ASCII digits
+    # directly and let Time validate the calendar, including leap years.
+    # Keep Time.parse for other formats accepted by the row parser.
+    private def self.api_date(value : String) : Time?
+      return unless value.bytesize == 10 && value.byte_at(4) == '-'.ord && value.byte_at(7) == '-'.ord
+      digits = 0
+      value.to_slice.each_with_index do |byte, index|
+        next if index == 4 || index == 7
+        return unless byte.chr.ascii_number?
+        digits = digits * 10 + (byte - '0'.ord)
+      end
+      Time.utc(digits // 10000, digits // 100 % 100, digits % 100)
+    end
+
     private def self.coerce_date(value) : Time?
       case value
       when Nil  then nil
@@ -165,7 +179,7 @@ module EPSS
       when String
         stripped = value.strip
         return if stripped.empty?
-        Time.parse(stripped, "%Y-%m-%d", Time::Location::UTC)
+        api_date(stripped) || Time.parse(stripped, "%Y-%m-%d", Time::Location::UTC)
       else
         raise ParseError.new("invalid date value '#{value}'")
       end

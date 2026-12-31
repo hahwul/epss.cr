@@ -36,6 +36,10 @@ private def measure(&)
 end
 
 private def run_case(op, fixture, size)
+  if op.in?({"numeric-row", "string-row", "payload", "read-array", "single-rows"})
+    return run_batch_case(op, fixture, size)
+  end
+
   if op.in?({"lines", "array", "undated", "envelope", "history"})
     return run_extended_case(op, fixture, size)
   end
@@ -81,6 +85,30 @@ private def run_extended_case(op, fixture, size)
   when "array", "undated"    then measure { scores.to_json }
   when "envelope", "history" then measure { response.to_json }
   else                            raise "Unknown output"
+  end
+end
+
+private def run_batch_case(op, fixture, size)
+  dates = Array.new(size) do |i|
+    case fixture
+    when "constant-day" then "2025-01-01"
+    when "leap"         then "2024-02-29"
+    when "padded-date"  then "  2023-12-31  "
+    when "month"        then "2025-02-#{(i % 28 + 1).to_s.rjust(2, '0')}"
+    when "boundary"     then i.even? ? "1999-12-31" : "2000-01-01"
+    else                     raise "Unknown date"
+    end
+  end
+  rows = dates.map_with_index { |d, i| %({"cve":"CVE-2025-#{i + 1000}","epss":"0.123","percentile":"0.5","date":"#{d}"}) }
+  source = "[#{rows.join(",")}]"
+  parsed = JSON.parse(source)
+  case op
+  when "numeric-row" then measure { dates.map { |d| EPSS::Score.from_row("CVE-2025-1234", 0.123, 0.5, d).date } }
+  when "string-row"  then measure { dates.map { |d| EPSS::Score.from_row("CVE-2025-1234", "0.123", "0.5", d).date } }
+  when "payload"     then measure { EPSS::Response.from_json(parsed).scores.map(&.date) }
+  when "read-array"  then measure { EPSS.from_json(source).map(&.date) }
+  when "single-rows" then measure { rows.map { |row| EPSS::Score.from_json(row).date } }
+  else                    raise "Unknown operation"
   end
 end
 

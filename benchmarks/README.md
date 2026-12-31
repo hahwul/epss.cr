@@ -25,3 +25,5 @@ Serialization cases vary score precision and row layout. Scale counts scores, wi
 Use `--fixed` to run exactly 100 operations per case in a single batch.
 This mode reports the mean per operation and is intended for whole-process measurements.
 Without that flag the runner uses warmed batches as described above.
+
+Date parsing cases compare numeric and string rows, already-parsed payloads and full JSON decoding. Scale counts scores and results include each parsed date.
