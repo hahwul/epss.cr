@@ -58,8 +58,16 @@ module EPSS
     # Keep FIRST's usual nine-decimal API format when it preserves the
     # value. Historical CSV percentiles can carry more precision.
     private def format_probability(value : Float64) : String
-      decimal = "%.9f" % value
-      decimal.to_f64 == value ? decimal : value.to_s
+      # Scores are bounded to [0, 1]. Each nine-digit decimal has an
+      # exact integer numerator, so check the round trip before formatting.
+      return value.sign_bit < 0 ? "-0.000000000" : "0.000000000" if value.zero?
+      return "1.000000000" if value == 1.0
+      units = (value * 1_000_000_000).round.to_i
+      return value.to_s unless units / 1_000_000_000.0 == value
+      String.build(11) do |io|
+        io << "0."
+        units.to_s(io, precision: 9)
+      end
     end
   end
 

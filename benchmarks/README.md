@@ -19,3 +19,9 @@ and dependencies, run on an idle machine and repeat noisy cases. Checksums flag
 changes in the measured result and supplement the full spec suite.
 
 Scale counts CVE IDs in a query. The two scalar cases return the updated page field. Others check parameter pairs or complete URL query strings. No network access is required.
+
+Serialization cases vary score precision and row layout. Scale counts scores, with full JSON checksums for row streams, arrays and API responses.
+
+Use `--fixed` to run exactly 100 operations per case in a single batch.
+This mode reports the mean per operation and is intended for whole-process measurements.
+Without that flag the runner uses warmed batches as described above.
