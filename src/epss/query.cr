@@ -242,64 +242,73 @@ module EPSS
     # that are set — never emits a parameter with an empty value.
     def to_params : Array({String, String})
       params = [] of {String, String}
-      params << {"cve", @cves.join(',')} unless @cves.empty?
+      each_param { |key, value| params << {key, value} }
+      params
+    end
+
+    private def each_param(& : String, String ->) : Nil
+      unless @cves.empty?
+        yield "cve", @cves.size == 1 ? @cves.first : @cves.join(',')
+      end
       if d = @date
-        params << {"date", d.to_s("%Y-%m-%d")}
+        yield "date", d.to_s("%Y-%m-%d")
       end
       if days = @days
-        params << {"days", days.to_s}
+        yield "days", days.to_s
       end
       if v = @epss_gt
-        params << {"epss-gt", format_float(v)}
+        yield "epss-gt", format_float(v)
       end
       if v = @epss_lt
-        params << {"epss-lt", format_float(v)}
+        yield "epss-lt", format_float(v)
       end
       if v = @percentile_gt
-        params << {"percentile-gt", format_float(v)}
+        yield "percentile-gt", format_float(v)
       end
       if v = @percentile_lt
-        params << {"percentile-lt", format_float(v)}
+        yield "percentile-lt", format_float(v)
       end
       if v = @q
-        params << {"q", v}
+        yield "q", v
       end
       if v = @scope
-        params << {"scope", v}
+        yield "scope", v
       end
       if v = @order
-        params << {"sort", v.gsub(/(\A|,)!/, "\\1-")}
+        yield "sort", v.gsub(/(\A|,)!/, "\\1-")
       end
       if v = @offset
-        params << {"offset", v.to_s}
+        yield "offset", v.to_s
       end
       if v = @limit
-        params << {"limit", v.to_s}
+        yield "limit", v.to_s
       end
       if f = @fields
-        params << {"fields", f.join(',')} unless f.empty?
+        yield "fields", f.join(',') unless f.empty?
       end
-      params << {"pretty", "true"} if @pretty == true
+      yield "pretty", "true" if @pretty == true
       unless (e = @envelope).nil?
-        params << {"envelope", e ? "true" : "false"}
+        yield "envelope", e ? "true" : "false"
       end
       if callback = @callback
-        params << {"callback", callback}
+        yield "callback", callback
       end
-      params
     end
 
     # Compose this query into a URL path + query string suitable for the
     # FIRST API endpoint (relative form). The host is supplied by `Client`.
     def to_query_string : String
-      pairs = to_params
-      return "" if pairs.empty?
-      URI::Params.build do |form|
-        pairs.each { |(k, v)| form.add(k, v) }
+      # Each comma in the CVE list expands to %2C. Allow room for the
+      # other parameters without repeatedly growing a long request.
+      capacity = 64 + @cves.sum(&.bytesize) + 3 * @cves.size
+      String.build(capacity) do |io|
+        URI::Params.build(io) do |form|
+          each_param { |key, value| form.add(key, value) }
+        end
       end
     end
 
-    private def validate! : Nil
+    private def validate_cves! : Nil
       # FIRST treats an empty `cve=` as "no filter" and returns the whole
       # population, so a blank id must never reach the wire.
       raise ParseError.new("blank CVE id") if @cves.any?(&.empty?)
@@ -310,6 +319,10 @@ module EPSS
       if cve_param > MAX_CVE_PARAM
         raise ParseError.new("cve parameter is #{cve_param} characters; FIRST accepts at most #{MAX_CVE_PARAM}")
       end
+    end
+
+    private def validate!(check_cves : Bool = true) : Nil
+      validate_cves! if check_cves
       validate_probability("epss_gt", @epss_gt)
       validate_probability("epss_lt", @epss_lt)
       validate_probability("percentile_gt", @percentile_gt)
@@ -360,7 +373,14 @@ module EPSS
     # meaningful (non-clearing) override for a `Bool?` field. Do not migrate
     # the other fields to the sentinel style without first adding a clearing
     # API and tests, as the additive `with_*` contract depends on this.
-    private def copy(
+    private def copy(**changes) : Query
+      Query.new(self, **changes)
+    end
+
+    # The public constructor and accessors isolate both arrays. Derived
+    # queries can therefore share them until the caller replaces one.
+    protected def initialize(
+      source : Query,
       cves : Array(String)? = nil,
       date : Time? = nil,
       days : Int32? = nil,
@@ -377,25 +397,24 @@ module EPSS
       pretty : Bool? = nil,
       envelope : Bool? = nil,
       callback : String? = nil,
-    ) : Query
-      Query.new(
-        cves: cves || @cves,
-        date: date || @date,
-        days: days || @days,
-        epss_gt: epss_gt || @epss_gt,
-        percentile_gt: percentile_gt || @percentile_gt,
-        epss_lt: epss_lt || @epss_lt,
-        percentile_lt: percentile_lt || @percentile_lt,
-        q: q || @q,
-        scope: scope || @scope,
-        order: order || @order,
-        offset: offset || @offset,
-        limit: limit || @limit,
-        fields: fields || @fields,
-        pretty: pretty.nil? ? @pretty : pretty,
-        envelope: envelope.nil? ? @envelope : envelope,
-        callback: callback || @callback,
-      )
+    )
+      @cves = cves.try(&.map(&.strip.upcase)) || source.@cves
+      @date = date || source.@date
+      @days = days || source.@days
+      @epss_gt = epss_gt || source.@epss_gt
+      @percentile_gt = percentile_gt || source.@percentile_gt
+      @epss_lt = epss_lt || source.@epss_lt
+      @percentile_lt = percentile_lt || source.@percentile_lt
+      @q = q || source.@q
+      @scope = scope || source.@scope
+      @order = order || source.@order
+      @offset = offset || source.@offset
+      @limit = limit || source.@limit
+      @fields = fields.try(&.dup) || source.@fields
+      @pretty = pretty.nil? ? source.@pretty : pretty
+      @envelope = envelope.nil? ? source.@envelope : envelope
+      @callback = callback || source.@callback
+      validate!(check_cves: !cves.nil?)
     end
   end
 end
